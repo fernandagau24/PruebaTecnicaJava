@@ -8,6 +8,7 @@ import com.pruebatecnica.btgpactual.dto.response.NotificationResult;
 import com.pruebatecnica.btgpactual.dto.response.SubscriptionResponse;
 import com.pruebatecnica.btgpactual.exception.GlobalExceptionHandler;
 import com.pruebatecnica.btgpactual.exception.InsufficientBalanceException;
+import com.pruebatecnica.btgpactual.exception.MinimumAmountException;
 import com.pruebatecnica.btgpactual.service.SubscriptionService;
 
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,7 @@ class SubscriptionControllerTest {
         mockMvc.perform(post("/api/subscriptions")
                         .with(user("client-001"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fundId\": \"3\", \"notificationPreference\": \"EMAIL\"}"))
+                        .content("{\"fundId\": \"3\", \"amount\": 50000, \"notificationPreference\": \"EMAIL\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.subscriptionId").value("sub-001"))
                 .andExpect(jsonPath("$.status").value("ACTIVA"))
@@ -80,10 +81,26 @@ class SubscriptionControllerTest {
         mockMvc.perform(post("/api/subscriptions")
                         .with(user("client-001"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fundId\": \"4\", \"notificationPreference\": \"EMAIL\"}"))
+                        .content("{\"fundId\": \"4\", \"amount\": 250000, \"notificationPreference\": \"EMAIL\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(
                         "No tiene saldo disponible para vincularse al fondo FDO-ACCIONES"));
+    }
+
+    @Test
+    void should_return400_when_amountBelowMinimum() throws Exception {
+        // Arrange
+        when(subscriptionService.subscribe(eq("client-001"), any(SubscriptionRequest.class)))
+                .thenThrow(new MinimumAmountException("FPV_BTG_PACTUAL_ECOPETROL", "125000"));
+
+        // Act & Assert
+        mockMvc.perform(post("/api/subscriptions")
+                        .with(user("client-001"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fundId\": \"2\", \"amount\": 50000, \"notificationPreference\": \"EMAIL\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        "El monto de vinculación debe ser al menos COP $125000 para el fondo FPV_BTG_PACTUAL_ECOPETROL"));
     }
 
     @Test
@@ -92,7 +109,7 @@ class SubscriptionControllerTest {
         mockMvc.perform(post("/api/subscriptions")
                         .with(user("client-001"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"fundId\": \"\", \"notificationPreference\": \"INVALID\"}"))
+                        .content("{\"fundId\": \"\", \"amount\": 50000, \"notificationPreference\": \"INVALID\"}"))
                 .andExpect(status().isBadRequest());
     }
 

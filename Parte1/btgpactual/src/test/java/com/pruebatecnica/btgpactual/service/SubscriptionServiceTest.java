@@ -6,6 +6,7 @@ import com.pruebatecnica.btgpactual.dto.response.NotificationResult;
 import com.pruebatecnica.btgpactual.dto.response.SubscriptionResponse;
 import com.pruebatecnica.btgpactual.exception.DuplicateSubscriptionException;
 import com.pruebatecnica.btgpactual.exception.InsufficientBalanceException;
+import com.pruebatecnica.btgpactual.exception.MinimumAmountException;
 import com.pruebatecnica.btgpactual.exception.ResourceNotFoundException;
 import com.pruebatecnica.btgpactual.model.Client;
 import com.pruebatecnica.btgpactual.model.Fund;
@@ -87,7 +88,7 @@ class SubscriptionServiceTest {
                 .thenReturn(Optional.empty());
         when(emailNotificationService.getChannel()).thenReturn("EMAIL");
 
-        SubscriptionRequest request = new SubscriptionRequest("3", "EMAIL");
+        SubscriptionRequest request = new SubscriptionRequest("3", new BigDecimal("50000"), "EMAIL");
 
         // Act
         SubscriptionResponse response = subscriptionService.subscribe("client-001", request);
@@ -126,7 +127,7 @@ class SubscriptionServiceTest {
                 .thenReturn(Optional.empty());
         when(emailNotificationService.getChannel()).thenReturn("SMS");
 
-        SubscriptionRequest request = new SubscriptionRequest("1", "SMS");
+        SubscriptionRequest request = new SubscriptionRequest("1", new BigDecimal("75000"), "SMS");
 
         // Act
         SubscriptionResponse response = subscriptionService.subscribe("client-002", request);
@@ -158,7 +159,7 @@ class SubscriptionServiceTest {
         when(subscriptionRepository.findActiveByClientAndFund("client-003", "4"))
                 .thenReturn(Optional.empty());
 
-        SubscriptionRequest request = new SubscriptionRequest("4", "EMAIL");
+        SubscriptionRequest request = new SubscriptionRequest("4", new BigDecimal("250000"), "EMAIL");
 
         // Act & Assert
         InsufficientBalanceException exception = assertThrows(
@@ -195,7 +196,7 @@ class SubscriptionServiceTest {
         when(subscriptionRepository.findActiveByClientAndFund("client-001", "1"))
                 .thenReturn(Optional.of(existingSubscription));
 
-        SubscriptionRequest request = new SubscriptionRequest("1", "SMS");
+        SubscriptionRequest request = new SubscriptionRequest("1", new BigDecimal("75000"), "SMS");
 
         // Act & Assert
         assertThrows(
@@ -211,7 +212,7 @@ class SubscriptionServiceTest {
         // Arrange
         when(clientRepository.findById("nonexistent")).thenReturn(Optional.empty());
 
-        SubscriptionRequest request = new SubscriptionRequest("3", "EMAIL");
+        SubscriptionRequest request = new SubscriptionRequest("3", new BigDecimal("50000"), "EMAIL");
 
         // Act & Assert
         assertThrows(
@@ -227,7 +228,7 @@ class SubscriptionServiceTest {
         when(clientRepository.findById("client-001")).thenReturn(Optional.of(client));
         when(fundRepository.findById("99")).thenReturn(Optional.empty());
 
-        SubscriptionRequest request = new SubscriptionRequest("99", "EMAIL");
+        SubscriptionRequest request = new SubscriptionRequest("99", new BigDecimal("50000"), "EMAIL");
 
         // Act & Assert
         assertThrows(
@@ -258,7 +259,7 @@ class SubscriptionServiceTest {
         doThrow(new RuntimeException("SES unavailable"))
                 .when(emailNotificationService).send(any(), any(), any());
 
-        SubscriptionRequest request = new SubscriptionRequest("3", "EMAIL");
+        SubscriptionRequest request = new SubscriptionRequest("3", new BigDecimal("50000"), "EMAIL");
 
         // Act
         SubscriptionResponse response = subscriptionService.subscribe("client-001", request);
@@ -369,6 +370,71 @@ class SubscriptionServiceTest {
         assertEquals(1, result.size());
         assertEquals("DEUDAPRIVADA", result.getFirst().fundName());
         assertNull(result.getFirst().notification());
+    }
+
+    // ===== SUBSCRIBE: Minimum amount validation =====
+
+    @Test
+    void should_throwMinimumAmountException_when_amountBelowMinimum() {
+        // Arrange
+        Client client = new ClientTestDataBuilder()
+                .withId("client-001")
+                .withBalance(new BigDecimal("500000"))
+                .build();
+
+        Fund fund = new FundTestDataBuilder()
+                .withId("2")
+                .withName("FPV_BTG_PACTUAL_ECOPETROL")
+                .withMinimumAmount(new BigDecimal("125000"))
+                .build();
+
+        when(clientRepository.findById("client-001")).thenReturn(Optional.of(client));
+        when(fundRepository.findById("2")).thenReturn(Optional.of(fund));
+
+        SubscriptionRequest request = new SubscriptionRequest("2", new BigDecimal("50000"), "EMAIL");
+
+        // Act & Assert
+        MinimumAmountException exception = assertThrows(
+                MinimumAmountException.class,
+                () -> subscriptionService.subscribe("client-001", request)
+        );
+
+        assertTrue(exception.getMessage().contains("125000"));
+        assertTrue(exception.getMessage().contains("FPV_BTG_PACTUAL_ECOPETROL"));
+        verify(subscriptionRepository, never()).save(any());
+        verify(transactionRepository, never()).save(any());
+    }
+
+    @Test
+    void should_createSubscription_when_amountAboveMinimum() {
+        // Arrange
+        Client client = new ClientTestDataBuilder()
+                .withId("client-001")
+                .withBalance(new BigDecimal("500000"))
+                .build();
+
+        Fund fund = new FundTestDataBuilder()
+                .withId("3")
+                .withName("DEUDAPRIVADA")
+                .withMinimumAmount(new BigDecimal("50000"))
+                .build();
+
+        when(clientRepository.findById("client-001")).thenReturn(Optional.of(client));
+        when(fundRepository.findById("3")).thenReturn(Optional.of(fund));
+        when(subscriptionRepository.findActiveByClientAndFund("client-001", "3"))
+                .thenReturn(Optional.empty());
+        when(emailNotificationService.getChannel()).thenReturn("EMAIL");
+
+        SubscriptionRequest request = new SubscriptionRequest("3", new BigDecimal("200000"), "EMAIL");
+
+        // Act
+        SubscriptionResponse response = subscriptionService.subscribe("client-001", request);
+
+        // Assert
+        assertNotNull(response);
+        assertEquals("ACTIVA", response.status());
+        assertEquals(new BigDecimal("200000"), response.amount());
+        verify(clientRepository).updateBalance(eq("client-001"), eq(new BigDecimal("300000")));
     }
 
     @Test
