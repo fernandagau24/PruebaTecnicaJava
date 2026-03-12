@@ -6,6 +6,7 @@ import com.pruebatecnica.btgpactual.dto.response.NotificationResult;
 import com.pruebatecnica.btgpactual.dto.response.SubscriptionResponse;
 import com.pruebatecnica.btgpactual.exception.DuplicateSubscriptionException;
 import com.pruebatecnica.btgpactual.exception.InsufficientBalanceException;
+import com.pruebatecnica.btgpactual.exception.MinimumAmountException;
 import com.pruebatecnica.btgpactual.exception.ResourceNotFoundException;
 import com.pruebatecnica.btgpactual.model.Client;
 import com.pruebatecnica.btgpactual.model.Fund;
@@ -47,16 +48,22 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Fund fund = fundRepository.findById(request.fundId())
                 .orElseThrow(() -> new ResourceNotFoundException("Fondo no encontrado con ID: " + request.fundId()));
 
-        validateNoActiveSubscription(clientId, fund);
-        validateSufficientBalance(client, fund);
+        BigDecimal subscriptionAmount = request.amount();
 
-        Subscription subscription = createActiveSubscription(clientId, fund);
+        if (subscriptionAmount.compareTo(fund.getMinimumAmount()) < 0) {
+            throw new MinimumAmountException(fund.getName(), fund.getMinimumAmount().toPlainString());
+        }
+
+        validateNoActiveSubscription(clientId, fund);
+        validateSufficientBalance(client, fund, subscriptionAmount);
+
+        Subscription subscription = createActiveSubscription(clientId, fund, subscriptionAmount);
         Transaction transaction = registerOpeningTransaction(clientId, fund, subscription);
 
-        BigDecimal newBalance = client.getBalance().subtract(fund.getMinimumAmount());
+        BigDecimal newBalance = client.getBalance().subtract(subscriptionAmount);
         clientRepository.updateBalance(clientId, newBalance);
 
-        NotificationResult notificationResult = sendNotificationSafely(client, fund, fund.getMinimumAmount(), request.notificationPreference());
+        NotificationResult notificationResult = sendNotificationSafely(client, fund, subscriptionAmount, request.notificationPreference());
 
         return toSubscriptionResponse(subscription, notificationResult);
     }
@@ -107,13 +114,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 });
     }
 
-    private void validateSufficientBalance(Client client, Fund fund) {
-        if (client.getBalance().compareTo(fund.getMinimumAmount()) < 0) {
+    private void validateSufficientBalance(Client client, Fund fund, BigDecimal amount) {
+        if (client.getBalance().compareTo(amount) < 0) {
             throw new InsufficientBalanceException(fund.getName());
         }
     }
 
-    private Subscription createActiveSubscription(String clientId, Fund fund) {
+    private Subscription createActiveSubscription(String clientId, Fund fund, BigDecimal amount) {
         LocalDateTime now = LocalDateTime.now();
         Subscription subscription = Subscription.builder()
                 .id(UUID.randomUUID().toString())
@@ -121,7 +128,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .fundId(fund.getId())
                 .fundName(fund.getName())
                 .status(Subscription.STATUS_ACTIVE)
-                .amount(fund.getMinimumAmount())
+                .amount(amount)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
@@ -136,7 +143,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .type(Transaction.TYPE_OPENING)
                 .fundId(fund.getId())
                 .fundName(fund.getName())
-                .amount(fund.getMinimumAmount())
+                .amount(subscription.getAmount())
                 .timestamp(subscription.getCreatedAt())
                 .build();
         transactionRepository.save(transaction);

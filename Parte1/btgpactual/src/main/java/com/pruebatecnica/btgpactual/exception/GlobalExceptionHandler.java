@@ -23,6 +23,13 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(HttpStatus.BAD_REQUEST.value(), ex.getMessage(), LocalDateTime.now()));
     }
 
+    @ExceptionHandler(MinimumAmountException.class)
+    public ResponseEntity<ErrorResponse> handleMinimumAmount(MinimumAmountException ex) {
+        log.warn("Monto menor al mínimo: {}", ex.getMessage());
+        return ResponseEntity.badRequest()
+                .body(new ErrorResponse(HttpStatus.BAD_REQUEST.value(), ex.getMessage(), LocalDateTime.now()));
+    }
+
     @ExceptionHandler(DuplicateSubscriptionException.class)
     public ResponseEntity<ErrorResponse> handleDuplicateSubscription(DuplicateSubscriptionException ex) {
         log.warn("Suscripción duplicada: {}", ex.getMessage());

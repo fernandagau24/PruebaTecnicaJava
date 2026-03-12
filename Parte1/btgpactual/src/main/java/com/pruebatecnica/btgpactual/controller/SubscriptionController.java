@@ -38,9 +38,9 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
 
     @PostMapping
-    @Operation(summary = "Suscribirse a un fondo", description = "Apertura de vinculación a un fondo. Descuenta el monto mínimo del saldo del cliente")
+    @Operation(summary = "Suscribirse a un fondo", description = "Apertura de vinculación a un fondo. El monto enviado debe ser >= al monto mínimo del fondo y se descuenta del saldo del cliente")
     @ApiResponse(responseCode = "201", description = "Suscripción creada exitosamente")
-    @ApiResponse(responseCode = "400", description = "Saldo insuficiente para vincularse al fondo")
+    @ApiResponse(responseCode = "400", description = "Monto menor al mínimo del fondo o saldo insuficiente")
     @ApiResponse(responseCode = "409", description = "Ya existe una suscripción activa a este fondo")
     @ApiResponse(responseCode = "404", description = "Cliente o fondo no encontrado")
     public ResponseEntity<SubscriptionResponse> subscribe(
