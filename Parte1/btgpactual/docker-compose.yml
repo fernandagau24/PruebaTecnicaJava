@@ -1,0 +1,57 @@
+services:
+
+  # ==========================================
+  # DynamoDB Local
+  # ==========================================
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: btgpactual-dynamodb
+    ports:
+      - "8000:8000"
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:8000/shell/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ==========================================
+  # LocalStack (SES + SNS)
+  # ==========================================
+  localstack:
+    image: localstack/localstack:latest
+    container_name: btgpactual-localstack
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=ses,sns
+      - DEFAULT_REGION=us-east-1
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:4566/_localstack/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ==========================================
+  # API - BTG Pactual Spring Boot
+  # ==========================================
+  api:
+    build: .
+    container_name: btgpactual-api
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_APPLICATION_NAME=btgpactual
+      - AWS_REGION=us-east-1
+      - AWS_DYNAMODB_ENDPOINT=http://dynamodb-local:8000
+      - AWS_LOCALSTACK_ENDPOINT=http://localstack:4566
+      - JWT_SECRET=btgpactual-prueba-tecnica-secret-key-2026-minimum-256-bits-required
+      - JWT_EXPIRATION_MS=86400000
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+    restart: unless-stopped
